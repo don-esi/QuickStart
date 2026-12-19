@@ -101,5 +101,77 @@ public sealed class MenuController
         return added;
     }
 
+    /// <summary>Remove an item (root or inside a folder) — flyout "Unpin".</summary>
+    public bool RemoveItem(string itemId)
+    {
+        var (list, item) = FindItem(itemId);
+        if (list is null || item is null)
+            return false;
+
+        list.Remove(item);
+        Save();
+        return true;
+    }
+
+    /// <summary>Move an item to Pinned (folderId null) or into a folder; appended at the end.</summary>
+    public bool MoveItem(string itemId, string? targetFolderId)
+    {
+        var (list, item) = FindItem(itemId);
+        if (list is null || item is null)
+            return false;
+
+        List<MenuItemEntry>? target = targetFolderId is null
+            ? _config.RootItems
+            : _config.Folders.FirstOrDefault(f => f.Id == targetFolderId)?.Items;
+        if (target is null || ReferenceEquals(target, list))
+            return false;
+
+        list.Remove(item);
+        target.Add(item);
+        Save();
+        return true;
+    }
+
+    /// <summary>Move an item to the front of whatever list it lives in.</summary>
+    public bool MoveItemToFront(string itemId)
+    {
+        var (list, item) = FindItem(itemId);
+        if (list is null || item is null || list.IndexOf(item) == 0)
+            return false;
+
+        list.Remove(item);
+        list.Insert(0, item);
+        Save();
+        return true;
+    }
+
+    public bool MoveFolderToFront(string folderId)
+    {
+        var folder = _config.Folders.FirstOrDefault(f => f.Id == folderId);
+        if (folder is null || _config.Folders.IndexOf(folder) == 0)
+            return false;
+
+        _config.Folders.Remove(folder);
+        _config.Folders.Insert(0, folder);
+        Save();
+        return true;
+    }
+
+    private (List<MenuItemEntry>? List, MenuItemEntry? Item) FindItem(string itemId)
+    {
+        var root = _config.RootItems.FirstOrDefault(i => i.Id == itemId);
+        if (root is not null)
+            return (_config.RootItems, root);
+
+        foreach (var folder in _config.Folders)
+        {
+            var item = folder.Items.FirstOrDefault(i => i.Id == itemId);
+            if (item is not null)
+                return (folder.Items, item);
+        }
+
+        return (null, null);
+    }
+
     private void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
 }

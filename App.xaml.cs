@@ -228,6 +228,7 @@ public partial class App : System.Windows.Application
             }
 
             AppLog.Info("ShowFlyout: fast reload (no icons) + show");
+            _flyout.ResetView();
             _flyout.Reload(includeIcons: false);
             _flyout.ShowNearTray();
         }

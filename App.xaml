@@ -60,5 +60,32 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Start-style grid tile: icon over a centered, wrapping label. -->
+        <Style TargetType="Button" x:Key="TileButton" BasedOn="{StaticResource FlatButton}">
+            <Setter Property="Width" Value="88"/>
+            <Setter Property="Height" Value="84"/>
+            <Setter Property="Margin" Value="2"/>
+            <Setter Property="Padding" Value="4,8,4,4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Top"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource HoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource HoverBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Application.Resources>
 </Application>

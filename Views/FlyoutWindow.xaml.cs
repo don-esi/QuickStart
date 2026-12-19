@@ -1,11 +1,14 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using QuickStart.Models;
 using QuickStart.Services;
+using ContextMenu = System.Windows.Controls.ContextMenu;
+using MenuItem = System.Windows.Controls.MenuItem;
 
 namespace QuickStart.Views;
 
@@ -14,6 +17,13 @@ public partial class FlyoutWindow : Window
     private readonly MenuController _controller;
     private bool _ignoreDeactivate;
     private DispatcherTimer? _armTimer;
+
+    // Flyout is fixed-width (6 tiles); must match the Border Width in FlyoutWindow.xaml.
+    private const double FlyoutWidth = 586;
+    private const double FlyoutMaxHeight = 620;
+
+    // In-memory only: which folder is open. Reset on every show; never persisted to menu.json.
+    private string? _openFolderId;
 
     public FlyoutWindow(MenuController controller)
     {
@@ -43,37 +53,42 @@ public partial class FlyoutWindow : Window
 
     public void Reload(bool includeIcons = true)
     {
-        AppLog.Info($"Flyout Reload start includeIcons={includeIcons} folders={_controller.Config.Folders.Count} rootItems={_controller.Config.RootItems.Count}");
-        MenuHost.Children.Clear();
+        AppLog.Info($"Flyout Reload start includeIcons={includeIcons} folders={_controller.Config.Folders.Count} rootItems={_controller.Config.RootItems.Count} openFolder={_openFolderId ?? "-"}");
+        TileHost.Children.Clear();
         var config = _controller.Config;
 
-        foreach (var folder in config.Folders)
-            MenuHost.Children.Add(BuildFolderBlock(folder, includeIcons));
+        var openFolder = _openFolderId is null ? null : config.Folders.FirstOrDefault(f => f.Id == _openFolderId);
+        if (openFolder is null)
+            _openFolderId = null;
 
-        if (config.RootItems.Count > 0)
+        BackButton.Visibility = openFolder is null ? Visibility.Collapsed : Visibility.Visible;
+        HeaderText.Text = openFolder?.Name ?? "Pinned";
+
+        if (openFolder is not null)
         {
-            if (config.Folders.Count > 0)
-                MenuHost.Children.Add(CreateSectionLabel("Pinned"));
+            foreach (var item in openFolder.Items)
+                TileHost.Children.Add(BuildItemTile(item, includeIcons));
+
+            if (openFolder.Items.Count == 0)
+                TileHost.Children.Add(CreateEmptyText("This folder is empty. Right-click a pinned app → Move to folder."));
+        }
+        else
+        {
+            foreach (var folder in config.Folders)
+                TileHost.Children.Add(BuildFolderTile(folder, includeIcons));
 
             foreach (var item in config.RootItems)
-                MenuHost.Children.Add(BuildItemButton(item, includeIcons));
-        }
+                TileHost.Children.Add(BuildItemTile(item, includeIcons));
 
-        if (config.Folders.Count == 0 && config.RootItems.Count == 0)
-        {
-            MenuHost.Children.Add(new TextBlock
-            {
-                Text = "No items yet — open Manage to add some.",
-                Foreground = (Brush)FindResource("MutedBrush"),
-                FontFamily = (FontFamily)FindResource("UiFont"),
-                FontSize = 12,
-                Margin = new Thickness(8, 12, 8, 12),
-                TextWrapping = TextWrapping.Wrap
-            });
+            if (config.Folders.Count == 0 && config.RootItems.Count == 0)
+                TileHost.Children.Add(CreateEmptyText("Nothing pinned yet. Open Manage to add apps."));
         }
 
         AppLog.Info("Flyout Reload end");
     }
+
+    /// <summary>Back to the top-level Pinned grid (called before every show).</summary>
+    public void ResetView() => _openFolderId = null;
 
     /// <summary>
     /// Show near the tray click. Converts WinForms physical pixels → WPF DIPs
@@ -191,9 +206,10 @@ public partial class FlyoutWindow : Window
         {
             if (Content is FrameworkElement root)
             {
-                root.Measure(new Size(360, double.PositiveInfinity));
-                var w = Math.Clamp(root.DesiredSize.Width, 260, 360);
-                var h = Math.Clamp(root.DesiredSize.Height, 80, 520);
+                // Measure content only (never the Window) — see handoff bug #1.
+                root.Measure(new Size(FlyoutWidth, double.PositiveInfinity));
+                var w = Math.Clamp(root.DesiredSize.Width, 260, FlyoutWidth);
+                var h = Math.Clamp(root.DesiredSize.Height, 80, FlyoutMaxHeight);
                 return (w, h);
             }
         }
@@ -202,7 +218,7 @@ public partial class FlyoutWindow : Window
             AppLog.Warn($"Content measure failed: {ex.Message}");
         }
 
-        return (280, 320);
+        return (FlyoutWidth, 320);
     }
 
     private void ClampToDipWorkArea(Point mouseDip, Rect workDip)
@@ -231,6 +247,7 @@ public partial class FlyoutWindow : Window
         AppLog.Info($"HideFlyout reason={reason}");
         _ignoreDeactivate = false;
         _armTimer?.Stop();
+        _openFolderId = null; // folders always reopen collapsed (handoff bug #4)
         Hide();
     }
 
@@ -249,95 +266,215 @@ public partial class FlyoutWindow : Window
         AppLog.Info($"Deactivate guard armed for {duration.TotalMilliseconds:0}ms");
     }
 
-    private UIElement BuildFolderBlock(MenuFolder folder, bool includeIcons)
+    private UIElement CreateEmptyText(string text) => new TextBlock
     {
-        var items = new StackPanel();
-        if (folder.Items.Count == 0)
-        {
-            items.Children.Add(new TextBlock
-            {
-                Text = "(empty)",
-                Foreground = (Brush)FindResource("MutedBrush"),
-                FontSize = 11,
-                Margin = new Thickness(10, 0, 0, 4)
-            });
-        }
-        else
-        {
-            foreach (var item in folder.Items)
-                items.Children.Add(BuildItemButton(item, includeIcons));
-        }
-
-        // Always start collapsed; Reload rebuilds UI so expand state is never retained.
-        return new Expander
-        {
-            Header = folder.Name.ToUpperInvariant(),
-            IsExpanded = false,
-            Margin = new Thickness(0, 0, 0, 4),
-            FontFamily = (FontFamily)FindResource("UiFont"),
-            FontSize = 10,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = (Brush)FindResource("MutedBrush"),
-            Padding = new Thickness(4, 2, 4, 2),
-            Content = items
-        };
-    }
-
-    private TextBlock CreateSectionLabel(string text) => new()
-    {
-        Text = text.ToUpperInvariant(),
-        FontFamily = (FontFamily)FindResource("UiFont"),
-        FontSize = 10,
-        FontWeight = FontWeights.SemiBold,
+        Text = text,
         Foreground = (Brush)FindResource("MutedBrush"),
-        Margin = new Thickness(8, 6, 8, 4)
+        FontFamily = (FontFamily)FindResource("UiFont"),
+        FontSize = 12,
+        Margin = new Thickness(8, 12, 8, 12),
+        TextWrapping = TextWrapping.Wrap
     };
 
-    private Button BuildItemButton(MenuItemEntry item, bool includeIcons)
+    private TextBlock CreateTileLabel(string text) => new()
     {
-        var content = new StackPanel { Orientation = Orientation.Horizontal };
+        Text = text,
+        FontFamily = (FontFamily)FindResource("UiFont"),
+        FontSize = 12,
+        Foreground = (Brush)FindResource("TextBrush"),
+        TextAlignment = TextAlignment.Center,
+        TextWrapping = TextWrapping.Wrap,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        MaxHeight = 34, // two lines, like Start
+        Width = 80,
+        Margin = new Thickness(0, 6, 0, 0)
+    };
+
+    private static UIElement IconSlot(UIElement? content) => new Border
+    {
+        Width = 32,
+        Height = 32,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        Child = content
+    };
+
+    private Button BuildItemTile(MenuItemEntry item, bool includeIcons)
+    {
+        Image? image = null;
         if (includeIcons)
         {
-            var icon = IconService.GetIcon(item.Path);
+            var icon = IconService.GetIcon(item.Path, 32);
             if (icon is not null)
-            {
-                content.Children.Add(new Image
-                {
-                    Source = icon,
-                    Width = 16,
-                    Height = 16,
-                    Margin = new Thickness(0, 0, 8, 0),
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-            }
+                image = new Image { Source = icon, Width = 32, Height = 32 };
         }
 
-        content.Children.Add(new TextBlock
-        {
-            Text = string.IsNullOrWhiteSpace(item.Name) ? item.Path : item.Name,
-            FontFamily = (FontFamily)FindResource("UiFont"),
-            FontSize = 13,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis
-        });
+        var content = new StackPanel();
+        content.Children.Add(IconSlot(image));
+        content.Children.Add(CreateTileLabel(string.IsNullOrWhiteSpace(item.Name) ? item.Path : item.Name));
 
         var button = new Button
         {
             Content = content,
-            Style = (Style)FindResource("FlatButton"),
-            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Style = (Style)FindResource("TileButton"),
             Tag = item,
-            ToolTip = item.Path
+            ToolTip = string.IsNullOrWhiteSpace(item.Name) ? item.Path : $"{item.Name}\n{item.Path}",
+            ContextMenu = BuildItemContextMenu(item)
         };
         button.Click += Item_Click;
         return button;
     }
 
-    private void Item_Click(object sender, RoutedEventArgs e)
+    /// <summary>Folder tile: rounded plate with a 2×2 preview of the first four icons (Start-style group).</summary>
+    private Button BuildFolderTile(MenuFolder folder, bool includeIcons)
     {
-        if (sender is not Button { Tag: MenuItemEntry item })
+        var preview = new UniformGrid
+        {
+            Rows = 2,
+            Columns = 2,
+            Width = 26,
+            Height = 26,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        foreach (var item in folder.Items.Take(4))
+        {
+            var icon = includeIcons ? IconService.GetIcon(item.Path, 16) : null;
+            preview.Children.Add(icon is null
+                ? new Border()
+                : new Image { Source = icon, Width = 11, Height = 11, Margin = new Thickness(1) });
+        }
+
+        var plate = new Border
+        {
+            Width = 32,
+            Height = 32,
+            CornerRadius = new CornerRadius(6),
+            Background = (Brush)FindResource("HoverBrush"),
+            BorderBrush = (Brush)FindResource("BorderBrush"),
+            BorderThickness = new Thickness(1),
+            Child = preview
+        };
+
+        var content = new StackPanel();
+        content.Children.Add(plate);
+        content.Children.Add(CreateTileLabel(folder.Name));
+
+        var button = new Button
+        {
+            Content = content,
+            Style = (Style)FindResource("TileButton"),
+            Tag = folder,
+            ToolTip = $"{folder.Name} ({folder.Items.Count})",
+            ContextMenu = BuildFolderContextMenu(folder)
+        };
+        button.Click += Folder_Click;
+        return button;
+    }
+
+    private ContextMenu BuildItemContextMenu(MenuItemEntry item)
+    {
+        var menu = new ContextMenu();
+        var config = _controller.Config;
+        var inRoot = config.RootItems.Any(i => i.Id == item.Id);
+
+        menu.Items.Add(MenuEntry("Open", () => LaunchItem(item)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry("Move to front", () => _controller.MoveItemToFront(item.Id)));
+
+        var moveTo = new MenuItem { Header = "Move to" };
+        if (!inRoot)
+            moveTo.Items.Add(MenuEntry("Pinned", () => _controller.MoveItem(item.Id, null)));
+        foreach (var folder in config.Folders)
+        {
+            if (folder.Items.Any(i => i.Id == item.Id))
+                continue;
+            var folderId = folder.Id;
+            moveTo.Items.Add(MenuEntry(folder.Name, () => _controller.MoveItem(item.Id, folderId)));
+        }
+        moveTo.IsEnabled = moveTo.Items.Count > 0;
+        menu.Items.Add(moveTo);
+
+        menu.Items.Add(MenuEntry("Open file location", () => OpenFileLocation(item.Path)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry("Unpin from QuickStart", () => _controller.RemoveItem(item.Id)));
+        return menu;
+    }
+
+    private ContextMenu BuildFolderContextMenu(MenuFolder folder)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(MenuEntry("Open", () => OpenFolder(folder)));
+        menu.Items.Add(MenuEntry("Move to front", () => _controller.MoveFolderToFront(folder.Id)));
+        return menu;
+    }
+
+    private static MenuItem MenuEntry(string header, Action action)
+    {
+        var mi = new MenuItem { Header = header };
+        mi.Click += (_, _) =>
+        {
+            try
+            {
+                AppLog.Info($"Flyout context menu → {header}");
+                action();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error($"Context menu '{header}' failed", ex);
+            }
+        };
+        return mi;
+    }
+
+    private void OpenFileLocation(string path)
+    {
+        var expanded = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'));
+        if (!System.IO.File.Exists(expanded) && !System.IO.Directory.Exists(expanded))
             return;
 
+        HideFlyout("open-location");
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "explorer.exe",
+            Arguments = $"/select,\"{expanded}\"",
+            UseShellExecute = true
+        });
+    }
+
+    private void OpenFolder(MenuFolder folder)
+    {
+        AppLog.Info($"Open folder {folder.Name}");
+        _openFolderId = folder.Id;
+        Reload(includeIcons: true);
+    }
+
+    private void Folder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: MenuFolder folder })
+            OpenFolder(folder);
+    }
+
+    private void Back_Click(object sender, RoutedEventArgs e) => GoBack();
+
+    private bool GoBack()
+    {
+        if (_openFolderId is null)
+            return false;
+
+        _openFolderId = null;
+        Reload(includeIcons: true);
+        return true;
+    }
+
+    private void Item_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: MenuItemEntry item })
+            LaunchItem(item);
+    }
+
+    private void LaunchItem(MenuItemEntry item)
+    {
         AppLog.Info($"Launch click name={item.Name} path={item.Path}");
         try
         {
@@ -379,6 +516,15 @@ public partial class FlyoutWindow : Window
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape || e.Key == Key.Back)
+        {
+            if (GoBack())
+            {
+                e.Handled = true;
+                return;
+            }
+        }
+
         if (e.Key == Key.Escape)
         {
             AppLog.Info("Escape → hide");
