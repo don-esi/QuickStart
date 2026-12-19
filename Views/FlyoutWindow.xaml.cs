@@ -63,6 +63,10 @@ public partial class FlyoutWindow : Window
 
         BackButton.Visibility = openFolder is null ? Visibility.Collapsed : Visibility.Visible;
         HeaderText.Text = openFolder?.Name ?? "Pinned";
+        HeaderText.Cursor = openFolder is null ? null : System.Windows.Input.Cursors.IBeam;
+        HeaderText.ToolTip = openFolder is null ? null : "Click to rename";
+        if (openFolder is null)
+            EndRename(commit: false);
 
         if (openFolder is not null)
         {
@@ -70,7 +74,7 @@ public partial class FlyoutWindow : Window
                 TileHost.Children.Add(BuildItemTile(item, includeIcons));
 
             if (openFolder.Items.Count == 0)
-                TileHost.Children.Add(CreateEmptyText("This folder is empty. Right-click a pinned app → Move to folder."));
+                TileHost.Children.Add(CreateEmptyText("This folder is empty. Drag apps here, or drop them on the folder tile."));
         }
         else
         {
@@ -81,7 +85,7 @@ public partial class FlyoutWindow : Window
                 TileHost.Children.Add(BuildItemTile(item, includeIcons));
 
             if (config.Folders.Count == 0 && config.RootItems.Count == 0)
-                TileHost.Children.Add(CreateEmptyText("Nothing pinned yet. Open Manage to add apps."));
+                TileHost.Children.Add(CreateEmptyText("Nothing pinned yet. Drag apps here from File Explorer, or open Manage to import from the Start menu."));
         }
 
         AppLog.Info("Flyout Reload end");
@@ -247,6 +251,9 @@ public partial class FlyoutWindow : Window
         AppLog.Info($"HideFlyout reason={reason}");
         _ignoreDeactivate = false;
         _armTimer?.Stop();
+        _releaseWatch?.Stop();
+        _releaseWatch = null;
+        EndRename(commit: true);
         _openFolderId = null; // folders always reopen collapsed (handoff bug #4)
         Hide();
     }
@@ -405,6 +412,11 @@ public partial class FlyoutWindow : Window
     {
         var menu = new ContextMenu();
         menu.Items.Add(MenuEntry("Open", () => OpenFolder(folder)));
+        menu.Items.Add(MenuEntry("Rename", () =>
+        {
+            OpenFolder(folder);
+            BeginRename();
+        }));
         menu.Items.Add(MenuEntry("Move to front", () => _controller.MoveFolderToFront(folder.Id)));
         return menu;
     }
@@ -451,7 +463,7 @@ public partial class FlyoutWindow : Window
 
     private void Folder_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: MenuFolder folder })
+        if (!_draggingTile && sender is Button { Tag: MenuFolder folder })
             OpenFolder(folder);
     }
 
@@ -469,7 +481,7 @@ public partial class FlyoutWindow : Window
 
     private void Item_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: MenuItemEntry item })
+        if (!_draggingTile && sender is Button { Tag: MenuItemEntry item })
             LaunchItem(item);
     }
 
@@ -510,12 +522,18 @@ public partial class FlyoutWindow : Window
             return;
         }
 
+        if (DeferHideWhileMouseDown())
+            return;
+
         AppLog.Info("OnDeactivated → hide");
         HideFlyout("deactivated");
     }
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (HeaderEdit.IsKeyboardFocusWithin)
+            return; // Esc / Backspace belong to the rename box
+
         if (e.Key == Key.Escape || e.Key == Key.Back)
         {
             if (GoBack())

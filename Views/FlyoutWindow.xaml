@@ -12,13 +12,19 @@
         Deactivated="OnDeactivated"
         PreviewKeyDown="OnPreviewKeyDown">
     <!-- Width fits 6 tiles (6 × 92) plus padding; see FlyoutWidth in code-behind. -->
-    <Border Background="{StaticResource PanelBrush}"
+    <Border x:Name="RootBorder"
+            Background="{StaticResource PanelBrush}"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="1"
             CornerRadius="8"
             Padding="16,14,16,16"
             Width="586"
-            MaxHeight="620">
+            MaxHeight="620"
+            AllowDrop="True"
+            DragEnter="Root_DragEnter"
+            DragOver="Tiles_DragOver"
+            DragLeave="Tiles_DragLeave"
+            Drop="Tiles_Drop">
         <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="6,0,2,10">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -30,7 +36,8 @@
                             Padding="8,6"
                             Margin="-8,0,4,0"
                             Visibility="Collapsed"
-                            ToolTip="Back to Pinned"
+                            ToolTip="Back to Pinned (drop an app here to move it out of the folder)"
+                            AllowDrop="True"
                             Click="Back_Click"/>
                     <TextBlock x:Name="HeaderText"
                                Text="Pinned"
@@ -38,7 +45,19 @@
                                FontSize="14"
                                FontWeight="SemiBold"
                                Foreground="{StaticResource TextBrush}"
-                               VerticalAlignment="Center"/>
+                               VerticalAlignment="Center"
+                               MouseLeftButtonUp="HeaderText_MouseLeftButtonUp"/>
+                    <!-- Inline folder rename; shown in place of HeaderText. -->
+                    <TextBox x:Name="HeaderEdit"
+                             Visibility="Collapsed"
+                             MinWidth="180"
+                             FontFamily="{StaticResource UiFont}"
+                             FontSize="14"
+                             FontWeight="SemiBold"
+                             Padding="4,2"
+                             VerticalAlignment="Center"
+                             KeyDown="HeaderEdit_KeyDown"
+                             LostKeyboardFocus="HeaderEdit_LostKeyboardFocus"/>
                 </StackPanel>
                 <Button Content="Manage"
                         HorizontalAlignment="Right"
@@ -50,7 +69,13 @@
 
             <ScrollViewer VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
-                <WrapPanel x:Name="TileHost" Orientation="Horizontal"/>
+                <!-- Background must be non-null so empty space is a drop target. -->
+                <WrapPanel x:Name="TileHost"
+                           Orientation="Horizontal"
+                           Background="Transparent"
+                           MinHeight="88"
+                           PreviewMouseLeftButtonDown="TileHost_PreviewMouseLeftButtonDown"
+                           PreviewMouseMove="TileHost_PreviewMouseMove"/>
             </ScrollViewer>
         </DockPanel>
     </Border>
