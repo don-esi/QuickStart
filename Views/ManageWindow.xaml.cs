@@ -560,6 +560,18 @@ public partial class ManageWindow : Window
             : $"Imported {added} pinned app(s).";
     }
 
+    private void ImportStartMenu_Click(object sender, RoutedEventArgs e)
+    {
+        CommitDetails();
+        var folderId = GetDropTargetFolderId(MenuTree.SelectedItem as TreeViewItem);
+        var dialog = new StartMenuImportWindow(_controller, folderId) { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        RebuildTree();
+        StatusText.Text = dialog.ImportedCount == 1 ? "Imported 1 app." : $"Imported {dialog.ImportedCount} apps.";
+    }
+
     private void TraySettings_Click(object sender, RoutedEventArgs e)
     {
         TrayIconPromoter.TryPromote(baseline: null);

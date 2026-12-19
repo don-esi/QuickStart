@@ -175,6 +175,11 @@ public partial class App : System.Windows.Application
             AppLog.Info("Tray context: Manage");
             Dispatcher.BeginInvoke(ShowManage, DispatcherPriority.Normal);
         });
+        menu.Items.Add("Import from Start menu…", null, (_, _) =>
+        {
+            AppLog.Info("Tray context: Import from Start menu");
+            Dispatcher.BeginInvoke(ShowStartMenuImport, DispatcherPriority.Normal);
+        });
         menu.Items.Add("Keep icon visible…", null, (_, _) =>
         {
             AppLog.Info("Tray context: Keep icon visible");
@@ -257,6 +262,27 @@ public partial class App : System.Windows.Application
             _manage = null;
         };
         _manage.Show();
+    }
+
+    internal void ShowStartMenuImport()
+    {
+        if (_controller is null)
+            return;
+
+        // With Manage open, import from there so its tree refreshes and the dialog sits on top of it.
+        var dialog = new StartMenuImportWindow(_controller);
+        if (_manage is { IsLoaded: true })
+        {
+            dialog.Owner = _manage;
+            _manage.Activate();
+        }
+        else
+        {
+            dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            dialog.ShowInTaskbar = true;
+        }
+
+        dialog.ShowDialog();
     }
 
     protected override void OnExit(ExitEventArgs e)

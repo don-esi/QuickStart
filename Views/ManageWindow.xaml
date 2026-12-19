@@ -86,6 +86,15 @@
                     </StackPanel>
                 </Button>
                 <Button Style="{StaticResource FlatButton}"
+                        ToolTip="Choose apps from the Start menu to add"
+                        Margin="0,0,4,0"
+                        Click="ImportStartMenu_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE8FC;"/>
+                        <TextBlock Text="Import from Start menu"/>
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource FlatButton}"
                         ToolTip="Copy the apps pinned to your taskbar into the selected folder"
                         Click="ImportPinned_Click">
                     <StackPanel Orientation="Horizontal">
@@ -94,17 +103,17 @@
                     </StackPanel>
                 </Button>
             </StackPanel>
-            <StackPanel>
-                <TextBlock Text="Manage"
-                           FontSize="24"
-                           FontWeight="SemiBold"/>
-                <TextBlock Text="Drop files or shortcuts on the list. Drag items to reorder or move them between folders."
-                           Foreground="{StaticResource MutedBrush}"
-                           FontSize="12"
-                           TextWrapping="Wrap"
-                           Margin="0,4,0,0"/>
-            </StackPanel>
+            <TextBlock Text="Manage"
+                       FontSize="24"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"/>
         </DockPanel>
+        <TextBlock DockPanel.Dock="Top"
+                   Text="Drop files or shortcuts on the list. Drag items or folders to reorder them, or drag items between folders."
+                   Foreground="{StaticResource MutedBrush}"
+                   FontSize="12"
+                   TextWrapping="Wrap"
+                   Margin="0,-8,0,14"/>
 
         <!-- Footer -->
         <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
