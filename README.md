@@ -10,7 +10,7 @@ Repository: https://github.com/don-esi/QuickStart
 
 Designed to reduce Windows taskbar clutter from massive workflows by moving secondary apps to a clean tray flyout.
 
-Prebuilt installer (optional): [v1.0.0 Setup](https://github.com/don-esi/QuickStart/releases/tag/v1.0.0).
+Prebuilt installer (optional): [v1.1.0 Setup](https://github.com/don-esi/QuickStart/releases/tag/v1.1.0).
 
 ## Features
 
@@ -32,7 +32,7 @@ Prebuilt installer (optional): [v1.0.0 Setup](https://github.com/don-esi/QuickSt
 1. Open **`QuickStart.sln`** in **Visual Studio 2026** and set **QuickStart** as the startup project.
 2. Press **F5** (Debug) to run from the tray.
 3. To produce the installer: switch the solution to **Release**, then **Build → Build Solution**.  
-   Output: `artifacts\installer\QuickStart-Setup-1.0.0.exe`  
+   Output: `artifacts\installer\QuickStart-Setup-1.1.0.exe`  
    (*Debug / F5 does not build the installer. Inno Setup 6 must be installed for Release installer builds.*)
 
 ## Optional: smoke test
