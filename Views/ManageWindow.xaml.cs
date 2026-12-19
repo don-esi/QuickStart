@@ -27,6 +27,24 @@ public partial class ManageWindow : Window
         StatusText.ToolTip = _controller.ConfigPath;
         RebuildTree();
         ShowDetails(null);
+
+        // Changes made elsewhere (flyout drag and drop, import) show up here too.
+        _controller.Changed += Controller_Changed;
+        Closed += (_, _) => _controller.Changed -= Controller_Changed;
+    }
+
+    private void Controller_Changed(object? sender, EventArgs e)
+    {
+        // This window rebuilds itself after its own edits; only follow changes made while it's in the background.
+        if (IsActive)
+            return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            var selected = MenuTree.SelectedItem is TreeViewItem { Tag: NodeTag tag } ? tag.ItemId ?? tag.FolderId : null;
+            RebuildTree();
+            Reselect(selected);
+            ShowDetails(MenuTree.SelectedItem is TreeViewItem { Tag: NodeTag t } ? t : null);
+        }, System.Windows.Threading.DispatcherPriority.Background);
     }
 
     private const string RootKey = "\0root";
@@ -608,6 +626,24 @@ public partial class ManageWindow : Window
             Reselect(sourceTag.ItemId);
             e.Handled = true;
         }
+        else if (e.Data.GetData(typeof(NodeTag)) is NodeTag { Kind: NodeKind.Folder } folderTag)
+        {
+            // Folders reorder among folders: dropping on a folder (or anything inside it) puts the
+            // dragged folder in its place; dropping on Root items sends it to the end.
+            var folders = _controller.Config.Folders;
+            var targetIndex = folderId is null
+                ? folders.Count
+                : folders.FindIndex(f => f.Id == folderId);
+            if (targetIndex >= 0 && folderId != folderTag.FolderId)
+            {
+                var from = folders.FindIndex(f => f.Id == folderTag.FolderId);
+                // Moving down: land after the target rather than before it.
+                _controller.MoveFolderTo(folderTag.FolderId!, from < targetIndex && folderId is not null ? targetIndex + 1 : targetIndex);
+                RebuildTree();
+                Reselect(folderTag.FolderId);
+            }
+            e.Handled = true;
+        }
     }
 
     private void MenuTree_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -618,7 +654,7 @@ public partial class ManageWindow : Window
 
     private void MenuTree_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed || _dragItem?.Tag is not NodeTag tag || tag.Kind != NodeKind.Item)
+        if (e.LeftButton != MouseButtonState.Pressed || _dragItem?.Tag is not NodeTag tag || tag.Kind == NodeKind.Root)
             return;
 
         var pos = e.GetPosition(MenuTree);
