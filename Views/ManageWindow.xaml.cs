@@ -5,6 +5,9 @@ using System.Windows.Input;
 using System.Windows.Media;
 using QuickStart.Models;
 using QuickStart.Services;
+using ContextMenu = System.Windows.Controls.ContextMenu;
+using MenuItem = System.Windows.Controls.MenuItem;
+using TextBox = System.Windows.Controls.TextBox;
 
 namespace QuickStart.Views;
 
@@ -20,10 +23,16 @@ public partial class ManageWindow : Window
         _controller = controller;
         InitializeComponent();
         Icon = IconService.GetAppWindowIcon();
+        HeaderIcon.Source = Icon;
         StartupCheck.IsChecked = _controller.Config.StartWithWindows;
         StatusText.Text = _controller.ConfigPath;
+        StatusText.ToolTip = _controller.ConfigPath;
         RebuildTree();
     }
+
+    private const string FolderGlyph = "\uE8B7";
+    private const string PinGlyph = "\uE718";
+    private static readonly Brush FolderGlyphBrush = new SolidColorBrush(Color.FromRgb(0xC8, 0x91, 0x2A));
 
     private void RebuildTree()
     {
@@ -42,55 +51,117 @@ public partial class ManageWindow : Window
 
         var root = new TreeViewItem
         {
-            Header = BuildHeader("Root items", isFolder: true),
+            Header = BuildGroupHeader(PinGlyph, "Pinned", config.RootItems.Count, (Brush)FindResource("FocusBrush")),
             Tag = new NodeTag(NodeKind.Root, null, null),
             IsExpanded = false
         };
         foreach (var item in config.RootItems)
             root.Items.Add(CreateItemNode(item, folderId: null));
         MenuTree.Items.Add(root);
+
+        var empty = config.RootItems.Count == 0 && config.Folders.All(f => f.Items.Count == 0);
+        EmptyHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private TreeViewItem CreateFolderNode(MenuFolder folder) => new()
     {
-        Header = BuildHeader(folder.Name, isFolder: true),
+        Header = BuildGroupHeader(FolderGlyph, folder.Name, folder.Items.Count, FolderGlyphBrush),
         Tag = new NodeTag(NodeKind.Folder, folder.Id, null),
-        AllowDrop = true
+        AllowDrop = true,
+        ContextMenu = BuildNodeMenu(isItem: false)
     };
 
     private TreeViewItem CreateItemNode(MenuItemEntry item, string? folderId)
     {
         var header = new StackPanel { Orientation = Orientation.Horizontal };
-        var icon = IconService.GetIcon(item.Path);
-        if (icon is not null)
+        var icon = IconService.GetIcon(item.Path, 32);
+        header.Children.Add(new Image
         {
-            header.Children.Add(new Image
-            {
-                Source = icon,
-                Width = 16,
-                Height = 16,
-                Margin = new Thickness(0, 0, 6, 0)
-            });
-        }
+            Source = icon,
+            Width = 20,
+            Height = 20,
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
 
         header.Children.Add(new TextBlock
         {
             Text = string.IsNullOrWhiteSpace(item.Name) ? item.Path : item.Name,
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
         });
 
         return new TreeViewItem
         {
             Header = header,
-            Tag = new NodeTag(NodeKind.Item, folderId, item.Id)
+            Tag = new NodeTag(NodeKind.Item, folderId, item.Id),
+            ToolTip = item.Path,
+            ContextMenu = BuildNodeMenu(isItem: true)
         };
     }
 
-    private static object BuildHeader(string text, bool isFolder) => new TextBlock
+    private StackPanel BuildGroupHeader(string glyph, string text, int count, Brush glyphBrush)
     {
-        Text = isFolder ? $"[ ]  {text}" : text,
-        FontWeight = isFolder ? FontWeights.SemiBold : FontWeights.Normal
-    };
+        var header = new StackPanel { Orientation = Orientation.Horizontal };
+        header.Children.Add(new TextBlock
+        {
+            Text = glyph,
+            FontFamily = (FontFamily)FindResource("IconFont"),
+            FontSize = 16,
+            Foreground = glyphBrush,
+            Width = 20,
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        header.Children.Add(new TextBlock
+        {
+            Text = text,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        header.Children.Add(new TextBlock
+        {
+            Text = count.ToString(),
+            FontSize = 11,
+            Foreground = (Brush)FindResource("MutedBrush"),
+            Margin = new Thickness(8, 1, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        return header;
+    }
+
+    private ContextMenu BuildNodeMenu(bool isItem)
+    {
+        var menu = new ContextMenu();
+        if (isItem)
+        {
+            menu.Items.Add(MenuEntry("Test launch", () => TestLaunch_Click(this, new RoutedEventArgs())));
+            menu.Items.Add(MenuEntry("Open file location", () => OpenLocation_Click(this, new RoutedEventArgs())));
+            menu.Items.Add(new Separator());
+        }
+
+        menu.Items.Add(MenuEntry("Rename\tF2", FocusName));
+        menu.Items.Add(MenuEntry("Remove\tDel", () => Remove_Click(this, new RoutedEventArgs())));
+        return menu;
+    }
+
+    private static MenuItem MenuEntry(string header, Action action)
+    {
+        var parts = header.Split('\t');
+        var mi = new MenuItem { Header = parts[0] };
+        if (parts.Length > 1)
+            mi.InputGestureText = parts[1];
+        mi.Click += (_, _) => action();
+        return mi;
+    }
+
+    private void FocusName()
+    {
+        if (DetailsPanel.Visibility != Visibility.Visible)
+            return;
+        NameBox.Focus();
+        NameBox.SelectAll();
+    }
 
     private void MenuTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
@@ -112,10 +183,14 @@ public partial class ManageWindow : Window
                     return;
                 }
 
-                NameBox.IsEnabled = true;
-                PathBox.IsEnabled = true;
-                ArgsBox.IsEnabled = true;
-                WorkDirBox.IsEnabled = true;
+                ShowDetails(isItem: true);
+                DetailIcon.Source = IconService.GetIcon(item.Path, 32);
+                DetailGlyph.Text = "";
+                DetailTitle.Text = string.IsNullOrWhiteSpace(item.Name) ? Path.GetFileName(item.Path) : item.Name;
+                var folderName = tag.FolderId is null
+                    ? "Pinned"
+                    : _controller.Config.Folders.FirstOrDefault(f => f.Id == tag.FolderId)?.Name ?? "";
+                DetailSubtitle.Text = $"in {folderName}";
                 NameBox.Text = item.Name;
                 PathBox.Text = item.Path;
                 ArgsBox.Text = item.Arguments;
@@ -124,14 +199,13 @@ public partial class ManageWindow : Window
             else if (tag.Kind == NodeKind.Folder)
             {
                 var folder = _controller.Config.Folders.FirstOrDefault(f => f.Id == tag.FolderId);
-                NameBox.IsEnabled = true;
-                PathBox.IsEnabled = false;
-                ArgsBox.IsEnabled = false;
-                WorkDirBox.IsEnabled = false;
+                ShowDetails(isItem: false);
+                DetailIcon.Source = null;
+                DetailGlyph.Text = FolderGlyph;
+                DetailTitle.Text = folder?.Name ?? "";
+                DetailSubtitle.Text = $"Folder · {folder?.Items.Count ?? 0} item(s)";
                 NameBox.Text = folder?.Name ?? "";
-                PathBox.Text = "";
-                ArgsBox.Text = "";
-                WorkDirBox.Text = "";
+                PathBox.Text = ArgsBox.Text = WorkDirBox.Text = "";
             }
             else
             {
@@ -144,10 +218,149 @@ public partial class ManageWindow : Window
         }
     }
 
+    private void ShowDetails(bool isItem)
+    {
+        DetailsHint.Visibility = Visibility.Collapsed;
+        DetailsPanel.Visibility = Visibility.Visible;
+        ItemFields.Visibility = isItem ? Visibility.Visible : Visibility.Collapsed;
+        RemoveButton.IsEnabled = true;
+    }
+
     private void ClearDetails()
     {
-        NameBox.IsEnabled = PathBox.IsEnabled = ArgsBox.IsEnabled = WorkDirBox.IsEnabled = false;
+        DetailsPanel.Visibility = Visibility.Collapsed;
+        DetailsHint.Visibility = Visibility.Visible;
+        RemoveButton.IsEnabled = false;
         NameBox.Text = PathBox.Text = ArgsBox.Text = WorkDirBox.Text = "";
+        DetailIcon.Source = null;
+    }
+
+    private MenuItemEntry? SelectedItemEntry() =>
+        MenuTree.SelectedItem is TreeViewItem { Tag: NodeTag { Kind: NodeKind.Item } tag }
+            ? FindItem(tag.ItemId!)
+            : null;
+
+    private void BrowsePath_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedItemEntry() is null)
+            return;
+
+        var dialog = new OpenFileDialog
+        {
+            Title = "Choose executable, script, or shortcut",
+            Filter = "Launchables|*.exe;*.cmd;*.bat;*.ps1;*.lnk;*.msc;*.cpl|All files|*.*"
+        };
+        var current = Environment.ExpandEnvironmentVariables(PathBox.Text.Trim().Trim('"'));
+        if (File.Exists(current))
+            dialog.InitialDirectory = Path.GetDirectoryName(current);
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        PathBox.Text = dialog.FileName;
+        Detail_Changed(sender, e);
+    }
+
+    private void BrowseWorkDir_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedItemEntry() is null)
+            return;
+
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Choose working directory" };
+        var current = Environment.ExpandEnvironmentVariables(WorkDirBox.Text.Trim());
+        if (Directory.Exists(current))
+            dialog.InitialDirectory = current;
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        WorkDirBox.Text = dialog.FolderName;
+        Detail_Changed(sender, e);
+    }
+
+    private void TestLaunch_Click(object sender, RoutedEventArgs e)
+    {
+        var item = SelectedItemEntry();
+        if (item is null)
+            return;
+
+        try
+        {
+            LaunchService.Launch(item.Path, item.Arguments, item.WorkingDirectory);
+            StatusText.Text = $"Launched {item.Name}.";
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Manage test launch failed", ex);
+            StatusText.Text = $"Could not launch: {ex.Message}";
+        }
+    }
+
+    private void OpenLocation_Click(object sender, RoutedEventArgs e)
+    {
+        var item = SelectedItemEntry();
+        if (item is null)
+            return;
+
+        var path = Environment.ExpandEnvironmentVariables(item.Path.Trim().Trim('"'));
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            StatusText.Text = "File not found.";
+            return;
+        }
+
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "explorer.exe",
+            Arguments = $"/select,\"{path}\"",
+            UseShellExecute = true
+        });
+    }
+
+    private void MenuTree_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // Select the row under the cursor so its context menu acts on it.
+        if (FindAncestor<TreeViewItem>((DependencyObject?)e.OriginalSource) is { } node)
+        {
+            node.IsSelected = true;
+            node.Focus();
+        }
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var inTextBox = Keyboard.FocusedElement is TextBox;
+        var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        var shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+
+        if (e.Key == Key.Delete && !inTextBox && MenuTree.SelectedItem is not null)
+        {
+            Remove_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F2)
+        {
+            FocusName();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter && inTextBox && Keyboard.FocusedElement is TextBox { AcceptsReturn: false })
+        {
+            Detail_Changed(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == Key.O)
+        {
+            AddFile_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (ctrl && shift && e.Key == Key.N)
+        {
+            AddFolder_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == Key.S)
+        {
+            Save_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
     }
 
     private void Detail_Changed(object sender, RoutedEventArgs e)
@@ -185,7 +398,9 @@ public partial class ManageWindow : Window
     {
         _controller.AddFolder("New folder");
         RebuildTree();
-        StatusText.Text = "Folder added.";
+        Reselect(_controller.Config.Folders.LastOrDefault()?.Id);
+        FocusName();
+        StatusText.Text = "Folder added. Type a name and press Enter.";
     }
 
     private void AddFile_Click(object sender, RoutedEventArgs e)
@@ -349,9 +564,9 @@ public partial class ManageWindow : Window
             return;
 
         string name;
-        string target = path;
-        string args = "";
-        string workDir = "";
+        var target = path;
+        var args = "";
+        var workDir = "";
 
         if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
         {
@@ -460,7 +675,7 @@ public partial class ManageWindow : Window
 
     private static bool TrySelect(TreeViewItem node, string id)
     {
-        if (node.Tag is NodeTag tag && (tag.ItemId == id || tag.FolderId == id && tag.Kind == NodeKind.Folder))
+        if (node.Tag is NodeTag tag && (tag.ItemId == id || (tag.FolderId == id && tag.Kind == NodeKind.Folder)))
         {
             node.IsSelected = true;
             node.BringIntoView();
@@ -470,7 +685,11 @@ public partial class ManageWindow : Window
         foreach (TreeViewItem child in node.Items)
         {
             if (TrySelect(child, id))
+            {
+                // Keep the edited row visible this session (expand state is never saved).
+                node.IsExpanded = true;
                 return true;
+            }
         }
 
         return false;
@@ -488,7 +707,10 @@ public partial class ManageWindow : Window
         return null;
     }
 
-    private enum NodeKind { Root, Folder, Item }
+    private enum NodeKind
+    {
+        Root, Folder, Item
+    }
 
     private sealed record NodeTag(NodeKind Kind, string? FolderId, string? ItemId);
 }
